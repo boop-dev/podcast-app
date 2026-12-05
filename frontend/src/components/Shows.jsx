@@ -1,6 +1,6 @@
 /* Subscriptions tab: the list of shows, and the episode list for one show. */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, exportOpmlToFile } from '../api'
 import EpisodeRow from './EpisodeRow'
 import Icon from './Icon'
@@ -8,6 +8,30 @@ import { useBackHandler } from '../lib/back'
 import { enqueueMany } from '../lib/downloadManager'
 import { FILTERS, SORTS, applyListView, isInProgress, isUnplayed } from '../lib/episodeList'
 import Picker from './Picker'
+
+// A big show has thousands of episodes: drawing them all at once takes seconds and makes every
+// later update slow. Draw a page, and the next one as the list is scrolled near its end.
+const PAGE = 60
+
+function LoadMore({ left, onMore }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && onMore(), {
+      rootMargin: '1200px 0px',
+    })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [onMore])
+  return (
+    <div style={{ textAlign: 'center', margin: '16px 0' }}>
+      <button ref={ref} className="pill" onClick={onMore}>
+        Show more ({left} left)
+      </button>
+    </div>
+  )
+}
 
 export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNext, downloadedIds, onDownloadChanged, onRefresh }) {
   const [selected, setSelected] = useState(null) // a show row
@@ -22,6 +46,7 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [notice, setNotice] = useState('') // short, neutral feedback that clears by itself
+  const [shown, setShown] = useState(PAGE) // how many rows of the episode list are drawn
 
   useEffect(() => {
     if (!notice) return undefined
@@ -86,6 +111,9 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
 
   // Keyed by id: a settings toggle replaces `selected` but is the same show, so no reload.
   const selectedId = selected ? selected.id : null
+  // A different show or view starts from the top again.
+  useEffect(() => setShown(PAGE), [selectedId, filter, sort, query])
+  const showMore = useCallback(() => setShown((n) => n + PAGE), [])
   useEffect(() => {
     if (!selectedId) return undefined
     let cancelled = false
@@ -186,6 +214,7 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
 
   const needle = query.trim().toLowerCase()
   const visibleEpisodes = applyListView(episodes, { filter, sort, query, downloadedIds })
+  const drawn = visibleEpisodes.slice(0, shown)
   const counts = {
     all: episodes.length,
     unplayed: episodes.filter(isUnplayed).length,
@@ -339,7 +368,7 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
             {needle ? `No episodes match “${query.trim()}”.` : 'No episodes in this view.'}
           </p>
         )}
-        {visibleEpisodes.map((ep) => (
+        {drawn.map((ep) => (
           <EpisodeRow
             key={ep.id}
             episode={ep}
@@ -352,6 +381,9 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
             onPlayedChanged={reloadEpisodes}
           />
         ))}
+        {drawn.length < visibleEpisodes.length && (
+          <LoadMore left={visibleEpisodes.length - drawn.length} onMore={showMore} />
+        )}
       </div>
     )
   }

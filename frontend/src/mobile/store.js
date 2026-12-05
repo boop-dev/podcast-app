@@ -114,10 +114,11 @@ export async function listShows() {
 
 export async function deleteShowAndEpisodes(showId) {
   await stores.shows.removeItem(showId)
-  const episodes = await all(stores.episodes)
+  const episodes = [...(await episodeMap()).values()]
   for (const ep of episodes) {
     if (ep.show_id === showId) {
       await stores.episodes.removeItem(ep.id)
+      ;(await episodeMap()).delete(ep.id)
       await stores.positions.removeItem(ep.id)
       await stores.downloads.removeItem(ep.id)
     }
@@ -130,17 +131,44 @@ export async function deleteShowAndEpisodes(showId) {
 }
 
 // --- episodes ------------------------------------------------------------
+// localForage has no indexes, so finding a show's episodes means reading every episode (thousands of
+// records, megabytes of descriptions). Read them once, keep them in memory, and keep that copy in step
+// on every write below. Every write to the episodes store must go through this module.
+
+let episodeCache = null // Promise<Map<id, episode>>
+
+function episodeMap() {
+  if (!episodeCache) {
+    const loading = (async () => {
+      const map = new Map()
+      await stores.episodes.iterate((value, key) => {
+        map.set(key, value)
+      })
+      return map
+    })()
+    episodeCache = loading
+    loading.catch(() => {
+      if (episodeCache === loading) episodeCache = null // try again next time
+    })
+  }
+  return episodeCache
+}
 
 export async function putEpisodes(episodes) {
-  for (const ep of episodes) await stores.episodes.setItem(ep.id, ep)
+  for (const ep of episodes) {
+    await stores.episodes.setItem(ep.id, ep)
+    // After the write, and after any first read in flight has finished, so the copy ends up current.
+    if (episodeCache) (await episodeMap()).set(ep.id, ep)
+  }
 }
 
 export async function getEpisode(episodeId) {
-  return stores.episodes.getItem(episodeId)
+  return (await episodeMap()).get(episodeId) || null
 }
 
 export async function listEpisodesForShow(showId) {
-  const episodes = (await all(stores.episodes)).filter((ep) => ep.show_id === showId)
+  const episodes = []
+  for (const ep of (await episodeMap()).values()) if (ep.show_id === showId) episodes.push(ep)
   episodes.sort((a, b) => {
     const da = a.pub_date || ''
     const db = b.pub_date || ''
@@ -181,9 +209,18 @@ export async function listPositions() {
   return out
 }
 
+/** Saved positions by episode id, read in one pass (for lists of many episodes). */
+export async function positionMap() {
+  const map = new Map()
+  await stores.positions.iterate((value, key) => {
+    map.set(key, value)
+  })
+  return map
+}
+
 /** Every stored episode (used by the Home tab's "new" list). */
 export async function listAllEpisodes() {
-  return all(stores.episodes)
+  return [...(await episodeMap()).values()]
 }
 
 // --- queue ---------------------------------------------------------------
@@ -245,4 +282,5 @@ export async function listDownloadIds() {
 // Test/maintenance hook: wipe everything (used by the Node verify script).
 export async function clearAll() {
   for (const store of Object.values(stores)) await store.clear()
+  episodeCache = null
 }

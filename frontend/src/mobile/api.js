@@ -37,6 +37,27 @@ async function withState(ep) {
     store.getDownload(ep.id),
     store.getShow(ep.show_id),
   ])
+  return decorate(ep, pos, new Set(queueOrder), Boolean(download), show)
+}
+
+/** withState for many episodes: positions, queue, downloads and shows are read once, not per episode. */
+async function withStates(episodes) {
+  if (episodes.length === 0) return []
+  const [positions, queueOrder, downloadIds, shows] = await Promise.all([
+    store.positionMap(),
+    store.getQueueOrder(),
+    store.listDownloadIds(),
+    store.listShows(),
+  ])
+  const queued = new Set(queueOrder)
+  const downloaded = new Set(downloadIds)
+  const showById = new Map(shows.map((s) => [s.id, s]))
+  return episodes.map((ep) =>
+    decorate(ep, positions.get(ep.id), queued, downloaded.has(ep.id), showById.get(ep.show_id)),
+  )
+}
+
+function decorate(ep, pos, queued, download, show) {
   return {
     ...ep,
     show_title: show ? show.title : '',
@@ -44,7 +65,7 @@ async function withState(ep) {
     position_seconds: pos ? pos.position_seconds : 0,
     completed: pos ? Boolean(pos.completed) : false,
     is_new: Boolean(ep.is_new) && !(pos && pos.completed),
-    in_queue: queueOrder.includes(ep.id),
+    in_queue: queued.has(ep.id),
     downloaded: Boolean(download),
   }
 }
@@ -127,7 +148,7 @@ export const mobileApi = {
   async searchEpisodes(query, limit = 50) {
     if (String(query || '').trim().length < 2) return []
     const hits = rankEpisodes(await store.listAllEpisodes(), query, limit)
-    return Promise.all(hits.map(withState))
+    return withStates(hits)
   },
 
   async getEpisode(episodeId) {
@@ -136,24 +157,28 @@ export const mobileApi = {
   },
 
   async listShows() {
-    const shows = await store.listShows()
-    return Promise.all(
-      shows.map(async (show) => {
-        const episodes = await store.listEpisodesForShow(show.id)
-        let newCount = 0
-        for (const ep of episodes) {
-          if (!ep.is_new) continue
-          const pos = await store.getPosition(ep.id)
-          if (!(pos && pos.completed)) newCount++
-        }
-        return { ...show, episode_count: episodes.length, new_count: newCount }
-      }),
-    )
+    // One pass over all episodes for every show's counts (not one pass per show).
+    const [shows, episodes, positions] = await Promise.all([
+      store.listShows(),
+      store.listAllEpisodes(),
+      store.positionMap(),
+    ])
+    const counts = new Map()
+    for (const ep of episodes) {
+      const c = counts.get(ep.show_id) || { all: 0, fresh: 0 }
+      c.all++
+      const pos = positions.get(ep.id)
+      if (ep.is_new && !(pos && pos.completed)) c.fresh++
+      counts.set(ep.show_id, c)
+    }
+    return shows.map((show) => {
+      const c = counts.get(show.id) || { all: 0, fresh: 0 }
+      return { ...show, episode_count: c.all, new_count: c.fresh }
+    })
   },
 
   async listEpisodes(showId) {
-    const episodes = await store.listEpisodesForShow(showId)
-    return Promise.all(episodes.map(withState))
+    return withStates(await store.listEpisodesForShow(showId))
   },
 
   async refreshShow(showId) {
@@ -308,9 +333,9 @@ export const mobileApi = {
     const episodes = []
     for (const id of order) {
       const ep = await store.getEpisode(id)
-      if (ep) episodes.push(await withState(ep))
+      if (ep) episodes.push(ep)
     }
-    return episodes
+    return withStates(episodes)
   },
 
   async addToQueue(episodeId) {
@@ -396,17 +421,13 @@ export const mobileApi = {
   },
 
   async _withShow(ids, limit) {
-    const out = []
+    const episodes = []
     for (const id of ids) {
       const ep = await store.getEpisode(id)
-      if (!ep) continue
-      const state = await withState(ep)
-      if (state.completed) continue
-      const show = await store.getShow(ep.show_id)
-      out.push({ ...state, show_title: show ? show.title : '', show_image: show ? show.image_url : null })
-      if (out.length >= limit) break
+      if (ep) episodes.push(ep)
     }
-    return out
+    // withStates already carries show_title / show_image.
+    return (await withStates(episodes)).filter((ep) => !ep.completed).slice(0, limit)
   },
 
   /** Subscribe to every feed in an OPML file. Returns {added, failed}. */
