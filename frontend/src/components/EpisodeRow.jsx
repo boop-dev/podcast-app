@@ -7,6 +7,7 @@ import Icon from './Icon'
 import { downloadEpisode, removeDownload } from '../lib/downloads'
 import { removeJob, retryJob, useDownloadJob } from '../lib/downloadManager'
 import { openEpisodeDetail } from '../lib/episodeDetail'
+import { formatListen } from '../lib/stats'
 
 export function formatDuration(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return ''
@@ -36,6 +37,12 @@ export default function EpisodeRow({ episode, onPlay, inQueue, onToggleQueue, on
     episode.duration_seconds && episode.position_seconds
       ? Math.min(episode.position_seconds / episode.duration_seconds, 1)
       : 0
+  const resumable = episode.position_seconds > 10 && !episode.completed
+  // The play button shows the length, or what is left of a started episode. A position past the
+  // length means the feed's length is wrong (ads inserted later), so then there is no "left".
+  const left = resumable && episode.duration_seconds > episode.position_seconds ? episode.duration_seconds - episode.position_seconds : 0
+  const time = left ? `${formatListen(Math.max(left, 60) * 1000)} left`
+    : !resumable && episode.duration_seconds ? formatListen(episode.duration_seconds * 1000) : ''
 
   async function toggleDownload() {
     if (dlStatus === 'downloading') return // a running transfer cannot be cancelled
@@ -72,16 +79,22 @@ export default function EpisodeRow({ episode, onPlay, inQueue, onToggleQueue, on
         </h4>
         <div className="meta">
           {formatDate(episode.pub_date)}
-          {episode.duration_seconds ? ` · ${formatDuration(episode.duration_seconds)}` : ''}
           {episode.completed ? ' · Finished' : ''}
           {downloaded ? ' · Downloaded' : ''}
         </div>
         {episode.description && <p className="desc">{stripHtml(episode.description)}</p>}
       </div>
       <div className="actions">
-        <button className="pill primary" onClick={() => onPlay(episode)}>
-          <Icon name="play" size={16} />
-          {episode.position_seconds > 10 && !episode.completed ? 'Resume' : 'Play'}
+        <button
+          className="pill primary"
+          onClick={() => onPlay(episode)}
+          aria-label={`${resumable ? 'Resume' : 'Play'}${time ? `, ${time}` : ''}`}
+        >
+          <Icon name="play" size={14} />
+          {time || (resumable ? 'Resume' : 'Play')}
+          {left > 0 && (
+            <span className="pill-progress"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span>
+          )}
         </button>
         <span className="spacer" />
         <button
@@ -133,11 +146,6 @@ export default function EpisodeRow({ episode, onPlay, inQueue, onToggleQueue, on
           <Icon name="check" />
         </button>
       </div>
-      {progress > 0 && !episode.completed && (
-        <div className="progress">
-          <div style={{ width: `${Math.round(progress * 100)}%` }} />
-        </div>
-      )}
     </article>
   )
 }

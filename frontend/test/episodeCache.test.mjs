@@ -37,10 +37,12 @@ test('a write made while the first read is still running is not lost', async () 
 
 test('positionMap returns every saved position by episode id', async () => {
   await store.clearAll()
-  await store.savePosition('a', 42, false)
+  await store.savePosition('a', 42, false, 3000)
   await store.savePosition('b', 0, true)
   const map = await store.positionMap()
   assert.equal(map.get('a').position_seconds, 42)
+  assert.equal(map.get('a').duration_seconds, 3000) // the player's length is kept
   assert.equal(map.get('b').completed, true)
+  assert.equal('duration_seconds' in map.get('b'), false) // unknown: the feed's length stays in charge
   assert.equal(map.size, 2)
 })

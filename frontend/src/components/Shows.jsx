@@ -8,6 +8,7 @@ import { useBackHandler } from '../lib/back'
 import { enqueueMany } from '../lib/downloadManager'
 import { FILTERS, SORTS, applyListView, isInProgress, isUnplayed } from '../lib/episodeList'
 import Picker from './Picker'
+import { artBackdrop } from './PlayerView'
 
 // A big show has thousands of episodes: drawing them all at once takes seconds and makes every
 // later update slow. Draw a page, and the next one as the list is scrolled near its end.
@@ -256,7 +257,7 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
           </button>
         </div>
 
-        <header className="show-hero">
+        <header className="show-hero" style={artBackdrop(selected.image_url)}>
           {selected.image_url ? <img src={selected.image_url} alt="" /> : <span className="art-empty hero-art" />}
           <div className="hero-text">
             <h2>{selected.title}</h2>

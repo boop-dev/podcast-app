@@ -102,7 +102,7 @@ function FindShows({ onSubscribed }) {
           type="url"
           value={feedUrl}
           onChange={(e) => setFeedUrl(e.target.value)}
-          placeholder="…or paste an RSS feed URL"
+          placeholder="Or paste a feed URL"
         />
         <button className="pill" type="submit" disabled={loading}>
           Add feed
@@ -110,7 +110,7 @@ function FindShows({ onSubscribed }) {
       </form>
 
       {error && <div className="error">{error}</div>}
-      {done && <div className="card">{done}</div>}
+      {done && <div className="notice" role="status">{done}</div>}
       {loading && <p className="muted">Working…</p>}
 
       {results.map((r) => {

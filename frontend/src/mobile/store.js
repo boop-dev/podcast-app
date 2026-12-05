@@ -188,10 +188,12 @@ export async function getPosition(episodeId) {
   return (await stores.positions.getItem(episodeId)) || null
 }
 
-export async function savePosition(episodeId, positionSeconds, completed) {
+export async function savePosition(episodeId, positionSeconds, completed, durationSeconds = 0) {
   await stores.positions.setItem(episodeId, {
     position_seconds: positionSeconds,
     completed,
+    // The player's length: truer than the feed's, which often leaves out inserted ads.
+    ...(durationSeconds > 0 && { duration_seconds: durationSeconds }),
     updated_at: Date.now(),
   })
 }

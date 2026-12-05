@@ -35,7 +35,9 @@ Effort: **S** under an hour, **M** a session, **L** a multi-step project.
 - [x] Bundled modern typefaces (Inter for text, Plus Jakarta Sans for headings)
 - [x] Compact show page: filter strip, sort, collapsible options panel
 - [x] Styled picker sheets in place of native dropdowns; self-clearing notices
-- [x] "On air" colour scheme: warm paper / warm charcoal with a tangerine accent, matching icon and splash
+- [x] "Night shift" redesign: graphite neutrals with the icon's tangerine, frosted sticky header and tab bar,
+  Continue listening shelf, time left in each play button, artwork-tinted player / episode / show headers,
+  grouped settings with switches
 
 ## Queue
 

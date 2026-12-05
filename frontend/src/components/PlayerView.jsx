@@ -54,6 +54,10 @@ export const SLEEP_OPTIONS = [
   { label: 'End of episode', value: 'episode' },
 ]
 
+/** Inline style for an element whose CSS paints this artwork, blurred, behind it (see .sheet::before).
+ *  JSON quoting makes any URL a valid CSS string. */
+export const artBackdrop = (src) => (src ? { '--art': `url(${JSON.stringify(src)})` } : undefined)
+
 function formatLeft(seconds) {
   const m = Math.floor(seconds / 60)
   const s = seconds % 60
@@ -141,7 +145,7 @@ export default function PlayerView({
       )}
 
       {expanded && (
-        <div className="sheet" role="dialog" aria-label="Now playing">
+        <div className="sheet" role="dialog" aria-label="Now playing" style={artBackdrop(artwork)}>
           <div className="sheet-top">
             <button className="icon-btn" onClick={() => setExpanded(false)} aria-label="Close player">
               <Icon name="chevronDown" size={28} />

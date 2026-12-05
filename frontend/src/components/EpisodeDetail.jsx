@@ -9,6 +9,7 @@ import { shareEpisode } from '../lib/share'
 import Icon from './Icon'
 import { formatDate, formatDuration } from './EpisodeRow'
 import { htmlToText } from './PlayerPanels'
+import { artBackdrop } from './PlayerView'
 
 export default function EpisodeDetail({ onPlay, onToggleQueue, onPlayNext, queueIds, downloadedIds }) {
   const [episode, setEpisode] = useState(null)
@@ -44,7 +45,7 @@ export default function EpisodeDetail({ onPlay, onToggleQueue, onPlayNext, queue
   }
 
   return (
-    <div className="sheet detail" role="dialog" aria-label="Episode details">
+    <div className="sheet detail" role="dialog" aria-label="Episode details" style={artBackdrop(art)}>
       <div className="sheet-top">
         <button className="icon-btn" onClick={() => setEpisode(null)} aria-label="Close">
           <Icon name="chevronDown" size={28} />

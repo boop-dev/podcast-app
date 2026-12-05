@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget: warm paper by day, warm charcoal at night (same palette as the app). -->
+<!-- Home-screen widget: the app's palette (src/index.css), light by day and graphite at night. -->
 <resources>
     <color name="widget_bg">#FFFFFF</color>
-    <color name="widget_ink">#231C16</color>
-    <color name="widget_muted">#7B7066</color>
-    <color name="widget_accent">#D9480F</color>
+    <color name="widget_ink">#11141B</color>
+    <color name="widget_muted">#5D6474</color>
+    <color name="widget_accent">#C2410C</color>
     <color name="widget_accent_ink">#FFFFFF</color>
 </resources>

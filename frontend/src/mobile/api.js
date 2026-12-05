@@ -63,6 +63,7 @@ function decorate(ep, pos, queued, download, show) {
     show_title: show ? show.title : '',
     show_image: show ? show.image_url : null,
     position_seconds: pos ? pos.position_seconds : 0,
+    duration_seconds: (pos && pos.duration_seconds) || ep.duration_seconds,
     completed: pos ? Boolean(pos.completed) : false,
     is_new: Boolean(ep.is_new) && !(pos && pos.completed),
     in_queue: queued.has(ep.id),
@@ -321,7 +322,7 @@ export const mobileApi = {
       done = true
       pos = 0 // finished: start from the top next time (backend rule)
     }
-    await store.savePosition(episodeId, pos, done)
+    await store.savePosition(episodeId, pos, done, Number(duration) || 0)
     const ep = await store.getEpisode(episodeId)
     if (ep && ep.is_new) await store.putEpisodes([{ ...ep, is_new: false }])
     if (done) await deleteDownloadIfAuto(ep)
