@@ -192,20 +192,32 @@ export async function getQueueOrder() {
   return (await stores.queue.getItem(QUEUE_KEY)) || []
 }
 
+// Every change to the queue is a read-modify-write. Run them one after another, or two at once
+// (a drain removing a finished episode while a notification adds one) overwrite each other.
+let queueChain = Promise.resolve()
+
+/** Apply fn(order) -> new order to the queue, after any change already in flight. */
+export function updateQueueOrder(fn) {
+  const run = queueChain.then(async () => {
+    const before = await getQueueOrder()
+    const after = await fn([...before])
+    if (after) await stores.queue.setItem(QUEUE_KEY, after)
+    return after || before
+  })
+  queueChain = run.catch(() => {})
+  return run
+}
+
 export async function setQueueOrder(ids) {
-  await stores.queue.setItem(QUEUE_KEY, ids)
+  await updateQueueOrder(() => ids)
 }
 
 export async function addToQueueOrder(episodeId) {
-  const order = await getQueueOrder()
-  if (!order.includes(episodeId)) {
-    order.push(episodeId)
-    await setQueueOrder(order)
-  }
+  await updateQueueOrder((order) => (order.includes(episodeId) ? null : [...order, episodeId]))
 }
 
 export async function removeFromQueueOrder(episodeId) {
-  await setQueueOrder((await getQueueOrder()).filter((id) => id !== episodeId))
+  await updateQueueOrder((order) => (order.includes(episodeId) ? order.filter((id) => id !== episodeId) : null))
 }
 
 // --- downloads -----------------------------------------------------------

@@ -84,16 +84,23 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
     }
   }
 
+  // Keyed by id: a settings toggle replaces `selected` but is the same show, so no reload.
+  const selectedId = selected ? selected.id : null
   useEffect(() => {
-    if (!selected) return
+    if (!selectedId) return undefined
+    let cancelled = false
+    setEpisodes([]) // never show (or act on) the previous show's episodes under this one
     setLoading(true)
     setError('')
     api
-      .listEpisodes(selected.id)
-      .then(setEpisodes)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [selected])
+      .listEpisodes(selectedId)
+      .then((list) => !cancelled && setEpisodes(list))
+      .catch((err) => !cancelled && setError(err.message))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [selectedId])
 
   function reloadEpisodes() {
     if (selected) api.listEpisodes(selected.id).then(setEpisodes).catch(() => {})
@@ -104,8 +111,9 @@ export default function Shows({ shows, onPlay, queueIds, onToggleQueue, onPlayNe
 
   // Leaving a show counts as having seen its new episodes.
   async function leaveShow() {
-    if (selected) await api.markShowSeen(selected.id).catch(() => {})
-    setSelected(null)
+    const show = selected
+    setSelected(null) // at once, so a second back press goes on to the app's own back handling
+    if (show) await api.markShowSeen(show.id).catch(() => {})
     onRefresh()
   }
 

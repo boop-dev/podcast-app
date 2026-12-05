@@ -24,13 +24,15 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         String[] guids = intent.getStringArrayExtra("guids");
         if (showId == null || guids == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(FeedCheckWorker.PREFS, Context.MODE_PRIVATE);
-        try {
-            JSONArray pending = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
-            for (int i = guids.length - 1; i >= 0; i--) { // oldest first, so the queue keeps release order
-                pending.put(new JSONObject().put("showId", showId).put("guid", guids[i]));
+        synchronized (FeedWatch.LOCK) {
+            try {
+                JSONArray pending = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
+                for (int i = guids.length - 1; i >= 0; i--) { // oldest first, so the queue keeps release order
+                    pending.put(new JSONObject().put("showId", showId).put("guid", guids[i]));
+                }
+                prefs.edit().putString(KEY_PENDING_QUEUE, pending.toString()).apply();
+            } catch (Exception ignored) {
             }
-            prefs.edit().putString(KEY_PENDING_QUEUE, pending.toString()).apply();
-        } catch (Exception ignored) {
         }
         NotificationManagerCompat.from(ctx).cancel(intent.getIntExtra("notifId", 0));
         MainActivity.pokeJs(); // if the app is open, apply the queue change now

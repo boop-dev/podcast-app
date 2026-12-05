@@ -280,15 +280,17 @@ public class NativeAudioPlugin extends Plugin {
     public void consumePendingActions(PluginCall call) {
         android.content.SharedPreferences p = getContext().getSharedPreferences(FeedCheckWorker.PREFS, android.content.Context.MODE_PRIVATE);
         JSObject o = new JSObject();
-        try {
-            o.put("queue", new org.json.JSONArray(p.getString(NotificationActionReceiver.KEY_PENDING_QUEUE, "[]")));
-            String play = p.getString(NotificationActionReceiver.KEY_PENDING_PLAY, null);
-            o.put("play", play == null ? org.json.JSONObject.NULL : new org.json.JSONObject(play));
-            o.put("share", p.getString(NotificationActionReceiver.KEY_PENDING_SHARE, null));
-        } catch (Exception ignored) {
+        synchronized (FeedWatch.LOCK) { // read and clear in one step, or a button pressed in between is lost
+            try {
+                o.put("queue", new org.json.JSONArray(p.getString(NotificationActionReceiver.KEY_PENDING_QUEUE, "[]")));
+                String play = p.getString(NotificationActionReceiver.KEY_PENDING_PLAY, null);
+                o.put("play", play == null ? org.json.JSONObject.NULL : new org.json.JSONObject(play));
+                o.put("share", p.getString(NotificationActionReceiver.KEY_PENDING_SHARE, null));
+            } catch (Exception ignored) {
+            }
+            p.edit().remove(NotificationActionReceiver.KEY_PENDING_QUEUE).remove(NotificationActionReceiver.KEY_PENDING_PLAY)
+                    .remove(NotificationActionReceiver.KEY_PENDING_SHARE).apply();
         }
-        p.edit().remove(NotificationActionReceiver.KEY_PENDING_QUEUE).remove(NotificationActionReceiver.KEY_PENDING_PLAY)
-                .remove(NotificationActionReceiver.KEY_PENDING_SHARE).apply();
         call.resolve(o);
     }
 
@@ -297,11 +299,13 @@ public class NativeAudioPlugin extends Plugin {
     public void consumeDownloads(PluginCall call) {
         android.content.SharedPreferences p = getContext().getSharedPreferences(FeedCheckWorker.PREFS, android.content.Context.MODE_PRIVATE);
         JSObject o = new JSObject();
-        try {
-            o.put("downloads", new org.json.JSONArray(p.getString(FeedCheckWorker.KEY_PENDING_DOWNLOADS, "[]")));
-        } catch (Exception ignored) {
+        synchronized (FeedWatch.LOCK) { // the worker may be adding one right now
+            try {
+                o.put("downloads", new org.json.JSONArray(p.getString(FeedCheckWorker.KEY_PENDING_DOWNLOADS, "[]")));
+            } catch (Exception ignored) {
+            }
+            p.edit().remove(FeedCheckWorker.KEY_PENDING_DOWNLOADS).apply();
         }
-        p.edit().remove(FeedCheckWorker.KEY_PENDING_DOWNLOADS).apply();
         call.resolve(o);
     }
 

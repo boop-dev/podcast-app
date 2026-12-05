@@ -30,7 +30,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -103,7 +106,7 @@ public final class AudioController {
 
     private JSONObject dirty = new JSONObject();      // id -> {positionMs, durationMs, completed}
     private JSONArray consumed = new JSONArray();     // ids that auto-started from the up-next list
-    private JSONObject listened = new JSONObject();   // id -> ms played since the last drain (stats)
+    private JSONObject listened = new JSONObject();   // "yyyy-MM-dd|id" -> ms played on that day since the last drain (stats)
     private long playingSince = 0;                    // wall-clock start of the current play stretch, 0 if paused
     private String lastId = null;
     private int skipBackSec = 15;
@@ -413,11 +416,21 @@ public final class AudioController {
     /** Finish the current episode now: mark it played and move on (or end). */
     private void skipToEnd() {
         if (lastId != null) recordCompleted(lastId);
-        if (player.hasNextMediaItem()) {
-            int next = player.getNextMediaItemIndex();
-            if (next != C.INDEX_UNSET) consumed.put(player.getMediaItemAt(next).mediaId);
+        int next = player.getNextMediaItemIndex();
+        if (next != C.INDEX_UNSET) {
+            MediaItem nextItem = player.getMediaItemAt(next);
+            consumed.put(nextItem.mediaId);
             persist();
-            player.seekToNextMediaItem();
+            // A seek is not an AUTO transition, so the next episode's intro skip is applied here.
+            long intro = nextItem.mediaMetadata.extras == null ? 0 : nextItem.mediaMetadata.extras.getLong("introMs", 0);
+            player.seekTo(next, Math.max(0, intro));
+            if (sleepEndOfEpisode) {
+                // Sleep timer "end of episode": this episode just ended, so stop here
+                // (pause-at-end only fires when an item plays out by itself).
+                sleepEndOfEpisode = false;
+                player.setPauseAtEndOfMediaItems(false);
+                player.setPlayWhenReady(false);
+            }
         } else {
             persist();
             long dur = player.getDuration();
@@ -695,7 +708,9 @@ public final class AudioController {
             long delta = Math.min(now - playingSince, 120_000); // a stalled timer must not invent hours
             if (delta > 0) {
                 try {
-                    listened.put(lastId, listened.optLong(lastId, 0) + delta);
+                    // Keyed by the local day it was heard, so a late drain still credits the right day.
+                    String key = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(now)) + "|" + lastId;
+                    listened.put(key, listened.optLong(key, 0) + delta);
                 } catch (JSONException ignored) {
                 }
             }
@@ -749,9 +764,14 @@ public final class AudioController {
             out.put("positions", positions);
             out.put("consumed", consumed);
             JSONArray heard = new JSONArray();
-            JSONArray ids = listened.names();
-            for (int i = 0; ids != null && i < ids.length(); i++) {
-                heard.put(new JSONObject().put("id", ids.getString(i)).put("ms", listened.optLong(ids.getString(i))));
+            JSONArray keys = listened.names();
+            for (int i = 0; keys != null && i < keys.length(); i++) {
+                String key = keys.getString(i);
+                int bar = key.indexOf('|');
+                JSONObject row = new JSONObject().put("ms", listened.optLong(key));
+                if (bar > 0) row.put("day", key.substring(0, bar)).put("id", key.substring(bar + 1));
+                else row.put("id", key); // saved by an older version: no day
+                heard.put(row);
             }
             out.put("listened", heard);
         } catch (JSONException ignored) {

@@ -68,7 +68,7 @@ const queue = new DownloadQueue({
     completedCallbacks.forEach((cb) => cb(job))
     enforceCap().then((res) => {
       if (res.removed) completedCallbacks.forEach((cb) => cb(null)) // storage changed: refresh the UI
-    })
+    }).catch(() => {}) // the cap is applied again on the next download or start
   },
 })
 

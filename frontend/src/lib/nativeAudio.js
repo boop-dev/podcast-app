@@ -50,10 +50,12 @@ export async function applyDrain(api) {
   draining = true
   try {
     const { positions = [], consumed = [], listened = [] } = await NativeAudio.drain()
-    // Time actually played, credited to the show (and today) for the stats screen.
-    for (const { id, ms } of listened) {
+    // Time actually played, credited to the show and the day it was heard (native records
+    // the day; older builds did not, and then it counts for today).
+    for (const { id, ms, day } of listened) {
       const ep = await store.getEpisode(id).catch(() => null)
-      if (ep) await store.addListening(ep.show_id, ms)
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? day : undefined
+      if (ep) await store.addListening(ep.show_id, ms, date)
     }
     for (const p of positions) {
       await api.savePosition(

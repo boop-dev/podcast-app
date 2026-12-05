@@ -31,7 +31,14 @@ const TITLES = {
   settings: 'Settings',
 }
 
-async function recordBackgroundDownloads() {
+// One at a time: a resume and the start-up cleanup both record, and cleanup must see every record first.
+let recording = Promise.resolve()
+function recordBackgroundDownloads() {
+  recording = recording.then(recordDownloadsNow, recordDownloadsNow)
+  return recording
+}
+
+async function recordDownloadsNow() {
   const res = await NativeAudio.consumeDownloads().catch(() => null)
   for (const d of (res && res.downloads) || []) {
     await store.putDownload(episodeIdFor(d.showId, d.guid), {
@@ -42,11 +49,13 @@ async function recordBackgroundDownloads() {
       downloadedAt: new Date().toISOString(),
     })
   }
+  return ((res && res.downloads) || []).length
 }
 
 export default function App() {
   const [view, setView] = useState('home')
   const [playTick, setPlayTick] = useState(0)
+  const [syncTick, setSyncTick] = useState(0) // bumped after each foreground sync, so Home shows what it found
   const [shows, setShows] = useState([])
   const [queue, setQueue] = useState([])
   const [downloadedIds, setDownloadedIds] = useState(new Set())
@@ -117,6 +126,10 @@ export default function App() {
         // The background checker may have found new episodes while we were away:
         // if so, refresh right now instead of waiting for the normal interval.
         const alerts = await NativeAudio.consumeFeedAlerts().catch(() => ({ count: 0 }))
+        // Files the worker downloaded while the app was in the background: record them before the
+        // refresh, or the refresh sees those episodes as new and auto-downloads them again.
+        const recorded = await recordBackgroundDownloads().catch(() => 0)
+        if (recorded) refreshDownloads()
         const res = await syncAll({ force: alerts.count > 0 })
         await applyNotificationActions()
         if (res) {
@@ -126,6 +139,7 @@ export default function App() {
         }
       } finally {
         running = false
+        setSyncTick((n) => n + 1)
       }
     }
     sync().then(() => {
@@ -195,15 +209,29 @@ export default function App() {
     const act = await NativeAudio.consumePendingActions().catch(() => null)
     if (!act) return
     if (act.share) await applySharedLink(act.share)
+    // The episodes are new: if the app was open when the notification came, it has not
+    // fetched them yet. Refresh that show once, then look again.
+    const refreshed = new Set()
+    async function find(showId, guid) {
+      const id = episodeIdFor(showId, guid)
+      let ep = await api.getEpisode(id).catch(() => null)
+      if (!ep && !refreshed.has(showId)) {
+        refreshed.add(showId)
+        await api.refreshShow(showId).catch(() => {})
+        ep = await api.getEpisode(id).catch(() => null)
+      }
+      return ep
+    }
     for (const { showId, guid } of act.queue || []) {
-      const ep = await api.getEpisode(episodeIdFor(showId, guid)).catch(() => null)
+      const ep = await find(showId, guid)
       if (ep) await api.addToQueue(ep.id).catch(() => {})
     }
     if ((act.queue || []).length) refreshQueue()
     if (act.play) {
-      const ep = await api.getEpisode(episodeIdFor(act.play.showId, act.play.guid)).catch(() => null)
+      const ep = await find(act.play.showId, act.play.guid)
       if (ep) playEpisode(ep, ep.show_title || '')
     }
+    if (refreshed.size) refreshShows()
   }
 
   function playEpisode(episode, showTitle = '') {
@@ -264,7 +292,7 @@ export default function App() {
           }}
         />
       )}
-      {view === 'home' && <Home onPlay={playEpisode} refreshKey={playTick} />}
+      {view === 'home' && <Home onPlay={playEpisode} refreshKey={`${playTick}:${syncTick}`} />}
       {view === 'shows' && (
         <Shows
           shows={shows}

@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Periodic background check for new episodes. It only *detects* them and posts
@@ -50,7 +51,12 @@ public class FeedCheckWorker extends Worker {
     private static final int ITEMS_TO_CHECK = 300;
     /** Feeds list newest first: after this many already-known items in a row, the rest are old. */
     private static final int KNOWN_RUN_TO_STOP = 3;
-    private static final int MAX_KNOWN = 120;
+    /** Above ITEMS_TO_CHECK, so a feed listed oldest-first does not forget what it already read. */
+    static final int MAX_KNOWN = 320;
+    /** A first check that finds more than this treats them as the back catalogue, not as news. */
+    private static final int MAX_FIRST_ALERT = 3;
+    /** Only one check at a time (periodic and "Check now" can overlap), or both download the same file. */
+    private static final ReentrantLock RUNNING = new ReentrantLock();
 
     public FeedCheckWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -61,28 +67,30 @@ public class FeedCheckWorker extends Worker {
     public Result doWork() {
         Context ctx = getApplicationContext();
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!RUNNING.tryLock()) return Result.success(); // another check is running right now
         try {
-            JSONObject config = new JSONObject(prefs.getString(KEY_CONFIG, "{}"));
+            JSONObject config;
+            synchronized (FeedWatch.LOCK) {
+                config = new JSONObject(prefs.getString(KEY_CONFIG, "{}"));
+            }
             if (!config.optBoolean("enabled")) return Result.success();
             JSONArray feeds = config.optJSONArray("feeds");
             if (feeds == null) return Result.success();
 
-            int found = 0;
             for (int i = 0; i < feeds.length(); i++) {
-                if (isStopped()) return Result.retry();
+                if (isStopped()) return Result.retry(); // what was found so far is already saved
                 JSONObject feed = feeds.getJSONObject(i);
                 try {
-                    found += checkFeed(ctx, feed);
+                    checkFeed(ctx, feed);
                 } catch (Exception ignored) {
                     // one unreachable feed must not stop the others
                 }
             }
-            // Persist the updated known-GUID lists so nothing is announced twice.
-            prefs.edit().putString(KEY_CONFIG, config.toString())
-                    .putInt(KEY_ALERTS, prefs.getInt(KEY_ALERTS, 0) + found).apply();
             return Result.success();
         } catch (Exception e) {
             return Result.retry();
+        } finally {
+            RUNNING.unlock();
         }
     }
 
@@ -96,13 +104,15 @@ public class FeedCheckWorker extends Worker {
         List<String[]> items = fetchItems(feed.getString("url"), known); // {guid, title}
         List<String[]> fresh = new ArrayList<>();
         for (String[] item : items) if (!known.contains(item[0])) fresh.add(item);
+        // The app's known list is its newest episodes by date. A feed listed oldest-first, or items the
+        // app skips (no audio), look new the first time: remember them quietly instead of announcing them.
+        boolean firstCheck = !feed.optBoolean("baselined");
+        List<String> learned = new ArrayList<>();
+        for (String[] item : (firstCheck ? items : fresh)) learned.add(item[0]);
+        if (firstCheck && fresh.size() > MAX_FIRST_ALERT) fresh.clear();
+        // Save right away (merged into the current config), so a stopped or retried run never announces twice.
+        FeedWatch.recordChecked(ctx, feed.optString("id"), learned, fresh.size());
         if (fresh.isEmpty()) return 0;
-
-        // Remember them (newest first), capped.
-        JSONArray updated = new JSONArray();
-        for (String[] item : fresh) updated.put(item[0]);
-        for (int i = 0; i < knownArr.length() && updated.length() < MAX_KNOWN; i++) updated.put(knownArr.getString(i));
-        feed.put("known", updated);
 
         notifyNew(ctx, feed.optString("id"), feed.optString("title", "New episode"), fresh);
         if (feed.optBoolean("autoDownload")) {
@@ -181,10 +191,14 @@ public class FeedCheckWorker extends Worker {
                 conn.disconnect();
                 continue;
             }
-            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
-            break;
+            if (code < 200 || code >= 300) {
+                conn.disconnect();
+                throw new IllegalStateException("HTTP " + code);
+            }
+            return conn;
         }
-        return conn;
+        if (conn != null) conn.disconnect();
+        throw new IllegalStateException("too many redirects");
     }
 
     private static void parseItems(InputStream in, Set<String> known, List<String[]> items) throws Exception {
@@ -266,10 +280,12 @@ public class FeedCheckWorker extends Worker {
                     conn.disconnect();
                 }
                 if (!part.renameTo(dest)) throw new IllegalStateException("rename failed");
-                JSONArray pending = new JSONArray(prefs.getString(KEY_PENDING_DOWNLOADS, "[]"));
-                pending.put(new JSONObject().put("showId", showId).put("guid", item[0])
-                        .put("fileName", name).put("bytes", dest.length()));
-                prefs.edit().putString(KEY_PENDING_DOWNLOADS, pending.toString()).apply();
+                synchronized (FeedWatch.LOCK) { // the app may be taking the list at the same moment
+                    JSONArray pending = new JSONArray(prefs.getString(KEY_PENDING_DOWNLOADS, "[]"));
+                    pending.put(new JSONObject().put("showId", showId).put("guid", item[0])
+                            .put("fileName", name).put("bytes", dest.length()));
+                    prefs.edit().putString(KEY_PENDING_DOWNLOADS, pending.toString()).apply();
+                }
                 done++;
             } catch (Exception e) {
                 part.delete(); // keep no half-written file around

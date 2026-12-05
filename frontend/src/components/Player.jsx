@@ -11,7 +11,7 @@ import { NativeAudio, applyDrain, toItem } from '../lib/nativeAudio'
 import { adRanges } from '../lib/adChapters'
 import * as store from '../mobile/store'
 import { shareEpisode } from '../lib/share'
-import PlayerView from './PlayerView'
+import PlayerView, { SLEEP_OPTIONS } from './PlayerView'
 
 const ERROR_TEXT = {
   network: "Can't reach the server. Check your connection.",
@@ -20,6 +20,14 @@ const ERROR_TEXT = {
   unknown: 'Something went wrong playing this episode.',
 }
 const DEFAULT_OPTIONS = { skipBackSec: 15, skipForwardSec: 30, skipAheadSec: 60, skipAdChapters: false }
+
+/** A timer is running but this page did not start it (it was reloaded): show the nearest option. */
+function sleepOptionFor(secondsLeft) {
+  const min = Math.ceil((secondsLeft || 0) / 60)
+  const timed = SLEEP_OPTIONS.filter((o) => /^\d+$/.test(o.value) && o.value !== '0')
+  const hit = timed.find((o) => Number(o.value) >= min)
+  return (hit || timed[timed.length - 1]).value
+}
 
 const POLL_MS = 500
 const DRAIN_EVERY = 10 // polls
@@ -47,11 +55,19 @@ export default function Player({ nowPlaying, queue, onNativeChange, onQueueChang
   // Load a newly chosen episode (and the up-next list) into the service.
   useEffect(() => {
     if (!nowPlaying || nowPlaying.native || loadedToken.current === nowPlaying.token) return
-    loadedToken.current = nowPlaying.token
+    const token = nowPlaying.token
+    loadedToken.current = token
     const ep = nowPlaying.episode
     loading.current = true
     ;(async () => {
       try {
+        // Already the episode in the player: just play it. Reloading would rewind it to the
+        // last saved position (a few seconds back) and buffer again.
+        const now = await NativeAudio.getState().catch(() => null)
+        if (now && now.hasMedia && now.currentId === ep.id && !now.error && (now.state === 'ready' || now.state === 'buffering')) {
+          if (nowPlaying.autoplay && !now.playWhenReady) await NativeAudio.play()
+          return
+        }
         const pos = await api.getPosition(ep.id).catch(() => ({ position_seconds: 0 }))
         const resume =
           pos.position_seconds > 10 &&
@@ -60,6 +76,8 @@ export default function Player({ nowPlaying, queue, onNativeChange, onQueueChang
         const upNext = await Promise.all(
           queueRef.current.filter((q) => q.id !== ep.id).map((q) => toItem(q)),
         )
+        // Another episode was picked while this one was getting ready: let that one load.
+        if (loadedToken.current !== token) return
         await NativeAudio.load({
           item: await toItem(ep, nowPlaying.showTitle),
           upNext,
@@ -71,7 +89,7 @@ export default function Player({ nowPlaying, queue, onNativeChange, onQueueChang
       } catch (err) {
         console.error('NativeAudio.load failed', err)
       } finally {
-        loading.current = false
+        if (loadedToken.current === token) loading.current = false
       }
     })()
   }, [nowPlaying])
@@ -256,7 +274,14 @@ export default function Player({ nowPlaying, queue, onNativeChange, onQueueChang
   const speed = snap ? Number(snap.speed.toFixed(2)) : 1
   const isPlaying = Boolean(snap && (snap.playing || (snap.playWhenReady && snap.state === 'buffering')))
   const sleepLeft = sleepActive ? Math.max(0, Math.ceil((snap.sleepEndsAt - Date.now()) / 1000)) : null
-  const sleepValue = snap && snap.sleepEndOfEpisode ? 'episode' : sleepActive ? sleepChoice : '0'
+  const sleepValue =
+    snap && snap.sleepEndOfEpisode
+      ? 'episode'
+      : sleepActive
+        ? sleepChoice !== '0' && sleepChoice !== 'episode'
+          ? sleepChoice
+          : sleepOptionFor(sleepLeft)
+        : '0'
 
   const patch = (changes) => setSnap((s) => (s ? { ...s, ...changes } : s))
 

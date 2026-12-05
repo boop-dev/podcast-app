@@ -1,6 +1,9 @@
 /* Pure helpers for the listening-stats screen (no React, no storage). */
 
-const DAY = 24 * 60 * 60 * 1000
+/** The calendar day `back` days before `now`, at noon (a fixed 24 h step goes wrong across a clock change). */
+function daysAgo(now, back) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, 12)
+}
 
 function dateKey(d) {
   const p = (n) => String(n).padStart(2, '0')
@@ -25,12 +28,12 @@ export function summarize(rows, now = new Date()) {
   const todayKey = dateKey(now)
   const days = []
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * DAY)
+    const d = daysAgo(now, i)
     days.push({ date: dateKey(d), label: d.toLocaleDateString(undefined, { weekday: 'short' }), ms: 0 })
   }
   const weekKeys = new Set(days.map((d) => d.date))
   const monthKeys = new Set()
-  for (let i = 0; i < 30; i++) monthKeys.add(dateKey(new Date(now.getTime() - i * DAY)))
+  for (let i = 0; i < 30; i++) monthKeys.add(dateKey(daysAgo(now, i)))
 
   let today = 0, week = 0, month = 0, total = 0
   const byShow = new Map()

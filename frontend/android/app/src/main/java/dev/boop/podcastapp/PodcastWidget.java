@@ -12,6 +12,7 @@ import android.view.KeyEvent;
 import android.widget.RemoteViews;
 
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DataSourceBitmapLoader;
@@ -19,7 +20,6 @@ import androidx.media3.session.MediaButtonReceiver;
 
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
-import com.google.common.util.concurrent.MoreExecutors;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -144,6 +144,6 @@ public class PodcastWidget extends AppWidgetProvider {
             public void onFailure(Throwable t) {
                 loadingArtUri = null; // keep the placeholder icon
             }
-        }, MoreExecutors.directExecutor());
+        }, ContextCompat.getMainExecutor(app)); // refresh() reads the player, which is main-thread only
     }
 }

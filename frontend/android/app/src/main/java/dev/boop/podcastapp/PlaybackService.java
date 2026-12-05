@@ -47,6 +47,7 @@ public class PlaybackService extends MediaLibraryService {
 
     private MediaLibraryService.MediaLibrarySession session;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    @Nullable private Player.Listener idleListener;
     private final Runnable stopWhenIdle = new Runnable() {
         @Override
         public void run() {
@@ -119,13 +120,15 @@ public class PlaybackService extends MediaLibraryService {
                 this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        controller.player.addListener(new Player.Listener() {
+        // The player outlives this service: keep the listener so onDestroy can remove it again.
+        idleListener = new Player.Listener() {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 handler.removeCallbacks(stopWhenIdle);
                 if (!isPlaying) handler.postDelayed(stopWhenIdle, PAUSED_KEEPALIVE_MS);
             }
-        });
+        };
+        controller.player.addListener(idleListener);
 
         session = new MediaLibraryService.MediaLibrarySession.Builder(this, player, new MediaLibraryService.MediaLibrarySession.Callback() {
                     @Override
@@ -329,7 +332,10 @@ public class PlaybackService extends MediaLibraryService {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(stopWhenIdle);
-        AudioController.get(this).saveNow();
+        AudioController c = AudioController.get(this);
+        if (idleListener != null) c.player.removeListener(idleListener);
+        idleListener = null;
+        c.saveNow();
         if (session != null) {
             session.release();
             session = null;

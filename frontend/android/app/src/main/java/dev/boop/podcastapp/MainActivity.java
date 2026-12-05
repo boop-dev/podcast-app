@@ -19,7 +19,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeAudioPlugin.class);
         super.onCreate(savedInstanceState);
         current = new WeakReference<>(this);
-        stashPlayRequest(getIntent());
+        // Reopened from Recents (or recreated after the process died), Android hands back the intent that
+        // first started the activity: a notification's Play or a share that was already handled.
+        boolean replayed = savedInstanceState != null
+                || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (!replayed) stashPlayRequest(getIntent());
     }
 
     @Override

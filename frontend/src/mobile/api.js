@@ -160,8 +160,11 @@ export const mobileApi = {
     const show = await store.getShow(showId)
     if (!show) throw new Error('show not found')
     const { show: freshShow, episodes } = await fetchFeed(show.feed_url)
-    // Keep per-show settings (auto_download) across a feed refresh.
-    await store.putShow({ ...show, ...freshShow, id: showId, auto_download: show.auto_download })
+    // The fetch takes a while: read the show again, so a setting changed meanwhile (auto-download,
+    // speed, skips, alerts) is kept, and a show unsubscribed meanwhile is not brought back.
+    const current = await store.getShow(showId)
+    if (!current) throw new Error('show not found')
+    await store.putShow({ ...current, ...freshShow, id: showId, auto_download: current.auto_download })
     const stored = await store.listEpisodesForShow(showId)
     const known = new Set(stored.map((ep) => ep.id))
     await backfillChapterUrls(stored, episodes)
@@ -321,23 +324,26 @@ export const mobileApi = {
   async playNext(episodeId) {
     const ep = await store.getEpisode(episodeId)
     if (!ep) throw new Error('episode not found')
-    const order = (await store.getQueueOrder()).filter((id) => id !== episodeId)
-    await store.setQueueOrder([episodeId, ...order])
+    await store.updateQueueOrder((order) => [episodeId, ...order.filter((id) => id !== episodeId)])
     return { queued: episodeId, position: 0 }
   },
 
   /** Move a queued episode to the 'top' or 'bottom' of the queue. */
   async moveInQueue(episodeId, where) {
-    const order = await store.getQueueOrder()
-    if (!order.includes(episodeId)) throw new Error('episode is not in the queue')
-    const rest = order.filter((id) => id !== episodeId)
-    await store.setQueueOrder(where === 'top' ? [episodeId, ...rest] : [...rest, episodeId])
+    await store.updateQueueOrder((order) => {
+      if (!order.includes(episodeId)) throw new Error('episode is not in the queue')
+      const rest = order.filter((id) => id !== episodeId)
+      return where === 'top' ? [episodeId, ...rest] : [...rest, episodeId]
+    })
     return { moved: episodeId, where }
   },
 
   async clearQueue() {
-    const count = (await store.getQueueOrder()).length
-    await store.setQueueOrder([])
+    let count = 0
+    await store.updateQueueOrder((order) => {
+      count = order.length
+      return []
+    })
     return { cleared: count }
   },
 
@@ -532,7 +538,7 @@ export const mobileApi = {
     for (const id of backup.queue || []) {
       if (await store.getEpisode(id)) queue.push(id)
     }
-    if (queue.length) await store.setQueueOrder([...new Set([...(await store.getQueueOrder()), ...queue])])
+    if (queue.length) await store.updateQueueOrder((order) => [...new Set([...order, ...queue])])
     return { shows: backup.shows.length - failed.length, failed, positions: restored, queued: queue.length }
   },
 
