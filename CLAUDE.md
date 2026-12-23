@@ -99,7 +99,8 @@ The owner uses wireless debugging, and the port changes every time it is toggled
   the rest after a day (`lib/leftovers.js`). To test offline without losing adb over Wi-Fi, cut off only the app:
   `adb shell cmd connectivity set-chain3-enabled true` and `... set-package-networking-enabled false dev.boop.podcastapp`
   (undo both afterwards).
-- `adb` cannot set the media volume on this phone (`cmd media_session volume --set` is ignored), so tests are audible.
+- Mute the phone before playing anything in a test: `adb shell cmd audio set-volume 3 0`, and put the old value back afterwards
+  (`cmd media_session volume --set` is silently ignored on this phone).
 - ExoPlayer applies a metadata-only `replaceMediaItem` in place (used for the chapter title). The item carries a
   `refresh` extra so `onMediaItemTransition` ignores it.
 - Automatic backup: JS stages a backup JSON into app storage (`NativeAudio.stageBackup`) whenever the app is used,
