@@ -14,6 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -35,7 +36,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * When the player opens a streamed episode, this asks the service to prepare it and plays the
  * service's copy instead of the podcast's own. The service then reports which parts of that very
  * copy are ads. Hosts put different ads in every download, so the marks fit no other file: they
- * are only used while the service's copy is playing, never for downloads or a direct stream.
+ * are only used while the service's copy is playing, never for a direct stream. A download made from
+ * the service has its own marks next to it (HomeDownload), and any other download has none.
  *
  * The playlist, the saved resume data and the page keep the podcast's own address. Everything here
  * is looked up by that address, and without the server the episode simply plays from it.
@@ -53,14 +55,16 @@ final class HomeAds implements ResolvingDataSource.Resolver {
     private static final long OPENING_MS = 60_000;         // "the start" of an episode
     private static final int MAX_STATUS_FAILURES = 30;
 
-    private enum Copy {UNDECIDED, SERVER, DIRECT}
+    private enum Copy {UNDECIDED, SERVER, DIRECT, FILE}
 
     private static final class Episode {
-        final String url;                                  // the podcast's own address
+        final String url;                                  // the podcast's own address, or that of the downloaded file
         final boolean fromStart;                           // starts near 0:00, so an ad there matters before playing
         volatile Copy copy = Copy.UNDECIDED;               // kept while the item is loaded: the copies have different ads
         volatile String id;                                // the service's name for it
         volatile List<long[]> skips = Collections.emptyList(); // [startMs, endMs]
+        File file;                                         // a download, and the size its marks were read for
+        long bytes;
         int version = -1;                                  // of the newest marks; only one thread at a time follows an episode
         final List<long[]> kept = new CopyOnWriteArrayList<>(); // skips the listener undid
 
@@ -70,7 +74,7 @@ final class HomeAds implements ResolvingDataSource.Resolver {
         }
     }
 
-    private static final class StatusException extends IOException {
+    static final class StatusException extends IOException {
         final int code;
 
         StatusException(int code) {
@@ -95,11 +99,28 @@ final class HomeAds implements ResolvingDataSource.Resolver {
         if (firstUrl != null) episodes.put(firstUrl, new Episode(firstUrl, startMs < OPENING_MS));
     }
 
-    /** What to skip in an episode right now: empty unless the service's copy is the one playing. */
+    /** What to skip in an episode right now: empty unless the service's copy is the one playing, now or from a download. */
     List<long[]> skips(@Nullable String url) {
         Episode e = url == null ? null : episodes.get(url);
-        if (e == null || e.copy != Copy.SERVER) return Collections.emptyList();
+        if (url != null && url.startsWith("file:")) {
+            if (e == null || e.copy != Copy.FILE) episodes.put(url, e = download(url));
+            if (e.file.length() != e.bytes) return Collections.emptyList(); // deleted or replaced since
+        } else if (e == null || e.copy != Copy.SERVER) {
+            return Collections.emptyList();
+        }
         return e.kept.isEmpty() ? e.skips : without(e.skips, e.kept);
+    }
+
+    /** A downloaded file (these never pass through resolveDataSpec), with the marks that came with it. */
+    private static Episode download(String url) {
+        Episode e = new Episode(url, false);
+        String path = Uri.parse(url).getPath();
+        e.file = new File(path == null ? "" : path);
+        e.bytes = e.file.length();
+        e.skips = HomeDownload.readMarks(e.file);
+        e.copy = Copy.FILE;
+        Log.i(TAG, e.file.getName() + " plays from the phone, " + describe(e.skips));
+        return e;
     }
 
     /** The listener wants to hear this part: stop skipping it while the episode is loaded. */
@@ -203,6 +224,14 @@ final class HomeAds implements ResolvingDataSource.Resolver {
 
     /** Use a status answer. Its marks replace the earlier ones. Returns the service's state. */
     private static String take(Episode e, JSONObject s) throws JSONException {
+        List<long[]> list = skipsOf(s);
+        e.version = s.getInt("version");
+        e.skips = Collections.unmodifiableList(list);
+        return s.getString("state");
+    }
+
+    /** The skips in a status answer, in ms. */
+    static List<long[]> skipsOf(JSONObject s) throws JSONException {
         List<long[]> list = new ArrayList<>();
         JSONArray arr = s.getJSONArray("skips");
         for (int i = 0; i < arr.length(); i++) {
@@ -211,19 +240,23 @@ final class HomeAds implements ResolvingDataSource.Resolver {
             long to = Math.round(o.getDouble("end") * 1000);
             if (to > from) list.add(new long[]{from, to});
         }
-        e.version = s.getInt("version");
-        e.skips = Collections.unmodifiableList(list);
-        return s.getString("state");
+        return list;
     }
 
-    private static JSONObject request(String path, @Nullable JSONObject body, int readMs) throws IOException, JSONException {
+    static HttpURLConnection connect(String path, int readMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(SERVER + path).openConnection();
+        c.setConnectTimeout(CONNECT_MS);
+        c.setReadTimeout(readMs);
+        c.setUseCaches(false);
+        c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("Connection", "close"); // a reused connection may be dead by now
+        c.setRequestProperty("Accept-Encoding", "identity"); // so that the length is the file's
+        return c;
+    }
+
+    static JSONObject request(String path, @Nullable JSONObject body, int readMs) throws IOException, JSONException {
+        HttpURLConnection c = connect(path, readMs);
         try {
-            c.setConnectTimeout(CONNECT_MS);
-            c.setReadTimeout(readMs);
-            c.setUseCaches(false);
-            c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("Connection", "close"); // a reused connection may be dead by now
             if (body != null) {
                 byte[] b = body.toString().getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);

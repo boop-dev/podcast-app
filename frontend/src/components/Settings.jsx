@@ -277,7 +277,8 @@ export default function Settings({ onChanged }) {
                 <div className="dl-bar"><div style={{ width: `${j.status === 'downloading' ? Math.max(pct, 2) : 0}%` }} /></div>
                 <div className="dl-meta">
                   <span className="muted">
-                    {j.status === 'downloading' && `${pct}% · ${formatBytes(j.bytes)}${j.total ? ` of ${formatBytes(j.total)}` : ''}`}
+                    {j.status === 'downloading' && pct === 100 && 'Finding ads'}
+                    {j.status === 'downloading' && pct < 100 && `${pct}% · ${formatBytes(j.bytes)}${j.total ? ` of ${formatBytes(j.total)}` : ''}`}
                     {j.status === 'queued' && 'Waiting'}
                     {j.status === 'failed' && `Failed: ${j.error || 'unknown error'}`}
                   </span>

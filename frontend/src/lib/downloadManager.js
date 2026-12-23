@@ -8,6 +8,7 @@ import { api } from '../api.js'
 import * as store from '../mobile/store.js'
 import { FILE_PATTERN, downloadEpisodeNative, fileNameFor, localName, removeDownloadNative } from '../mobile/downloads.js'
 import { DownloadQueue } from './downloadQueue.js'
+import { leftoverFiles } from './leftovers.js'
 import { pickEvictions } from './storageCap.js'
 import { NativeAudio } from './nativeAudio.js'
 
@@ -47,7 +48,7 @@ async function runJob(job, report) {
   const episode = job.episode
   reports.set(episode.audio_url, report)
   try {
-    const { bytes } = await downloadEpisodeNative(episode)
+    const { bytes } = await downloadEpisodeNative(episode, (o) => NativeAudio.downloadFromHome(o))
     await api.markDownloaded(episode.id)
     return { bytes }
   } catch (err) {
@@ -75,10 +76,12 @@ const queue = new DownloadQueue({
 let progressHandle = null
 function ensureProgressListener() {
   if (progressHandle) return
-  progressHandle = Filesystem.addListener('progress', (status) => {
+  const onProgress = (status) => {
     const report = reports.get(status.url)
     if (report) report(status.bytes, status.contentLength)
-  })
+  }
+  progressHandle = Filesystem.addListener('progress', onProgress)
+  NativeAudio.addListener('downloadProgress', onProgress) // from the home server
 }
 
 export function subscribe(fn) {
@@ -176,12 +179,12 @@ export async function enforceCap() {
   return { removed: evict.length, freedBytes: freed }
 }
 
-/** Delete episode audio files that have no record (left by an interrupted download). */
+/** Delete episode audio files that have no record (left by an interrupted download), and what is left of others. */
 export async function cleanupOrphans() {
   if (queue.snapshot().some((j) => j.status === 'downloading')) return 0
-  let names = []
+  let files = []
   try {
-    names = (await Filesystem.readdir({ path: '', directory: Directory.Data })).files.map((f) => f.name)
+    files = (await Filesystem.readdir({ path: '', directory: Directory.Data })).files
   } catch {
     return 0
   }
@@ -191,8 +194,11 @@ export async function cleanupOrphans() {
     if (rec && rec.fileName) known.add(rec.fileName)
     if (rec && rec.path) known.add(localName(rec))
   }
+  for (const name of leftoverFiles(files)) {
+    await Filesystem.deleteFile({ path: name, directory: Directory.Data }).catch(() => {})
+  }
   let removed = 0
-  for (const name of names) {
+  for (const { name } of files) {
     if (!FILE_PATTERN.test(name) || known.has(name)) continue
     await Filesystem.deleteFile({ path: name, directory: Directory.Data }).catch(() => {})
     removed++

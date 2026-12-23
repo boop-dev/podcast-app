@@ -7,6 +7,9 @@
  * file:// URI (see ../lib/nativeAudio.js); anything not downloaded streams from
  * its enclosure URL.
  *
+ * At home the file comes from the ad skipper instead, together with the ad times
+ * that fit it (HomeDownload.java keeps them next to the audio; JS never sees them).
+ *
  * Queueing, progress and the storage cap live in ../lib/downloadManager.js.
  */
 
@@ -30,20 +33,24 @@ export function fileNameFor(episode) {
 }
 
 /** Download an episode's audio to a real file and record it (with its size).
- *  Progress arrives as 'progress' events from the Filesystem plugin, keyed by URL. */
-export async function downloadEpisodeNative(episode) {
+ *  fromHome({url, fileName}) tries the home server first; it resolves {bytes: 0} when that is not there.
+ *  Progress arrives as events keyed by the episode's URL: 'downloadProgress' from NativeAudio at
+ *  home, else 'progress' from the Filesystem plugin. */
+export async function downloadEpisodeNative(episode, fromHome) {
   const path = fileNameFor(episode)
-  const result = await Filesystem.downloadFile({
-    path,
-    url: episode.audio_url,
-    directory: Directory.Data,
-    progress: true,
-  })
-  let bytes = 0
-  try {
-    bytes = Number((await Filesystem.stat({ path, directory: Directory.Data })).size) || 0
-  } catch {
-    /* size unknown: the storage manager measures it later */
+  let { bytes } = await fromHome({ url: episode.audio_url, fileName: path }).catch(() => ({ bytes: 0 }))
+  if (!bytes) {
+    await Filesystem.downloadFile({
+      path,
+      url: episode.audio_url,
+      directory: Directory.Data,
+      progress: true,
+    })
+    try {
+      bytes = Number((await Filesystem.stat({ path, directory: Directory.Data })).size) || 0
+    } catch {
+      /* size unknown: the storage manager measures it later */
+    }
   }
   await store.putDownload(episode.id, {
     episodeId: episode.id,

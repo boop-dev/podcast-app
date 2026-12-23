@@ -268,18 +268,21 @@ public class FeedCheckWorker extends Worker {
             File dest = new File(ctx.getFilesDir(), name);
             File part = new File(ctx.getFilesDir(), name + ".part");
             try {
-                HttpURLConnection conn = openFollowingRedirects(url, 30000);
-                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        if (isStopped()) throw new IllegalStateException("stopped");
-                        out.write(buf, 0, n);
+                if (!HomeDownload.fetch(url, dest, this::isStopped, null)) { // at home: a copy whose ads can be skipped
+                    if (isStopped()) break;
+                    HttpURLConnection conn = openFollowingRedirects(url, 30000);
+                    try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            if (isStopped()) throw new IllegalStateException("stopped");
+                            out.write(buf, 0, n);
+                        }
+                    } finally {
+                        conn.disconnect();
                     }
-                } finally {
-                    conn.disconnect();
+                    if (!part.renameTo(dest)) throw new IllegalStateException("rename failed");
                 }
-                if (!part.renameTo(dest)) throw new IllegalStateException("rename failed");
                 synchronized (FeedWatch.LOCK) { // the app may be taking the list at the same moment
                     JSONArray pending = new JSONArray(prefs.getString(KEY_PENDING_DOWNLOADS, "[]"));
                     pending.put(new JSONObject().put("showId", showId).put("guid", item[0])

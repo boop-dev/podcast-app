@@ -32,11 +32,12 @@ import java.util.List;
 public class NativeAudioPlugin extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
     private AudioController controller;
+    private AudioController.Listener listener;
 
     @Override
     public void load() {
         controller = AudioController.get(getContext().getApplicationContext());
-        controller.setListener(new AudioController.Listener() {
+        listener = new AudioController.Listener() {
             @Override
             public void onChange() {
                 notifyListeners("change", new JSObject());
@@ -58,13 +59,15 @@ public class NativeAudioPlugin extends Plugin {
                 o.put("at", System.currentTimeMillis());
                 notifyListeners("adSkipped", o);
             }
-        });
+        };
+        controller.setListener(listener);
     }
 
     @Override
     protected void handleOnDestroy() {
         // The Activity is going away; the service keeps playing without JS.
-        if (controller != null) controller.setListener(null);
+        // A new Activity is often created before the old one is destroyed: leave its listener alone.
+        if (controller != null) controller.removeListener(listener);
         super.handleOnDestroy();
     }
 
@@ -315,6 +318,33 @@ public class NativeAudioPlugin extends Plugin {
             p.edit().remove(FeedCheckWorker.KEY_PENDING_DOWNLOADS).apply();
         }
         call.resolve(o);
+    }
+
+    /**
+     * Download an episode from the home server, with the ad times that fit that file (see HomeDownload).
+     * Resolves {bytes} when the file and its marks are in place, or 0 bytes when the server is not there.
+     */
+    @PluginMethod
+    public void downloadFromHome(PluginCall call) {
+        String url = call.getString("url");
+        String fileName = call.getString("fileName");
+        if (url == null || fileName == null || !fileName.matches("ep_[0-9a-f]+\\.\\w+")) {
+            call.reject("url and fileName are required");
+            return;
+        }
+        java.io.File dest = new java.io.File(getContext().getFilesDir(), fileName);
+        new Thread(() -> {
+            boolean ok = HomeDownload.fetch(url, dest, () -> false, (bytes, total) -> {
+                JSObject p = new JSObject(); // the same shape as the Filesystem plugin's progress
+                p.put("url", url);
+                p.put("bytes", bytes);
+                p.put("contentLength", total);
+                notifyListeners("downloadProgress", p);
+            });
+            JSObject o = new JSObject();
+            o.put("bytes", ok ? dest.length() : 0);
+            call.resolve(o);
+        }, "HomeDownload").start();
     }
 
     /** Ask the launcher to pin the widget (the user confirms in a system dialog). Resolves {supported, requested}. */

@@ -72,8 +72,9 @@ and decide on detection only after a feasibility spike.
       screen off, next in the queue, after the app was killed; plays the podcast's own copy without the server — L
 - [ ] Automatic skipping, undo: "back" soon after a skip (button or headset) plays the skipped part, show the Undo notice
       over the full-screen player too, and test losing Wi-Fi mid-episode — M
-- [ ] Automatic skipping, downloads: download the server's copy and keep its marks with the file; prepare new and queued
-      episodes ahead of time — L
+- [x] Automatic skipping, downloads: at home, downloads (also the background ones) are the server's copy with its marks
+      kept next to the file, so they skip offline; without the server, the podcast's own copy as before — L
+- [ ] Automatic skipping, prepare new and queued episodes ahead of time (a new one already starts within 3 seconds) — S
 - [ ] Automatic skipping, settings: on / off switch and whether the home server is reachable — S
 - [ ] Automatic skipping away from home, over the VPN — S
 - [ ] Implement "mark once, skip everywhere": fingerprint marked ads, skip the same audio in

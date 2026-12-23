@@ -379,6 +379,11 @@ public final class AudioController {
         return o;
     }
 
+    /** Forget this listener, unless another one has taken its place already. */
+    public void removeListener(Listener l) {
+        if (listener == l) listener = null;
+    }
+
     public void setListener(@Nullable Listener l) {
         listener = l;
     }

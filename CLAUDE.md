@@ -14,7 +14,8 @@ The to-do list is `ROADMAP.md` (tick items as they ship). `README.md` and `WINDO
 - `frontend/android/app/src/main/java/dev/boop/podcastapp/` native code:
   - `AudioController` owns the single ExoPlayer: position persistence, queue auto-advance, sleep timer,
     ad-skip ranges, chapter titles in the notification, listening-time counting.
-  - `HomeAds` automatic ad skipping for streamed episodes, with the `adskip` service on the home server (see Gotchas).
+  - `HomeAds` automatic ad skipping, with the `adskip` service on the home server (see Gotchas). `HomeDownload` downloads
+    an episode from it together with its ad times.
   - `PlaybackService` media session (notification, lock screen, headset buttons).
   - `NativeAudioPlugin` the Capacitor bridge. JS calls it as `NativeAudio.*` (`src/lib/nativeAudio.js`).
   - `FeedCheckWorker` / `FeedWatch` WorkManager background check for new episodes. It also posts
@@ -44,7 +45,7 @@ it itself). A new dependency is not in the offline cache, so build once without 
 
 Tests: `npm test` runs the offline unit tests in `frontend/test/` (Node's built-in runner, `fake-indexeddb` for the
 store; the release workflow runs it too). `node scripts/verify-mobile.mjs` is a larger data-layer check that needs the
-network (Apple search, a real feed). The only Java test is `HomeAdsTest` (plain logic; from `frontend/android/`:
+network (Apple search, a real feed). The only Java tests are `HomeAdsTest` and `HomeDownloadTest` (plain logic; from `frontend/android/`:
 `./gradlew --offline :app:testDebugUnitTest --tests 'dev.boop.podcastapp.*'`), and there are no UI tests, so the rest of
 the Java code and the player are verified by a compile plus testing on the phone. Put new pure logic in `src/lib/` so it can be tested without a device.
 
@@ -88,10 +89,17 @@ The owner uses wireless debugging, and the port changes every time it is toggled
   (`MainActivity.pokeJs`). Without it they wait until the next resume.
 - Automatic ad skipping (`HomeAds`): the server's address is in `HomeAds.java` and `res/xml/network_security_config.xml`
   (plain http is allowed for that address only). The player is given the podcast's own address, and a `ResolvingDataSource`
-  swaps in the server's copy when the audio is opened. The marks fit only that copy, so never use them for a download or
-  a direct stream. The first open is always at byte 0, also when resuming mid-episode, so whoever loads a playlist must
+  swaps in the server's copy when the audio is opened. The marks fit only that copy, so never use them for a direct
+  stream or another file. The first open is always at byte 0, also when resuming mid-episode, so whoever loads a playlist must
   call `AudioController.newPlaylist(first, startMs)` first. Watch it with `adb logcat -s HomeAds`. The service, its
   interface and its tests are in the separate `instant-transcription` project (`HANDOFF.md`, `BLIND-TEST.md`).
+- Downloads and their marks (`HomeDownload`): the app and `FeedCheckWorker` both try the home server first, then the podcast's
+  own address. The marks are in `files/ep_xxx.mp3.ads` ("bytes N", then "start end" in ms per line) and are ignored unless
+  the audio is exactly N bytes, because a later download reuses the name. JS deletes only the audio; `cleanupOrphans` sweeps
+  the rest after a day (`lib/leftovers.js`). To test offline without losing adb over Wi-Fi, cut off only the app:
+  `adb shell cmd connectivity set-chain3-enabled true` and `... set-package-networking-enabled false dev.boop.podcastapp`
+  (undo both afterwards).
+- `adb` cannot set the media volume on this phone (`cmd media_session volume --set` is ignored), so tests are audible.
 - ExoPlayer applies a metadata-only `replaceMediaItem` in place (used for the chapter title). The item carries a
   `refresh` extra so `onMediaItemTransition` ignores it.
 - Automatic backup: JS stages a backup JSON into app storage (`NativeAudio.stageBackup`) whenever the app is used,

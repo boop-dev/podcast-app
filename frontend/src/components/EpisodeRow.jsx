@@ -120,7 +120,7 @@ export default function EpisodeRow({ episode, onPlay, inQueue, onToggleQueue, on
           onClick={toggleDownload}
           disabled={busy}
           title={
-            dlStatus === 'downloading' ? `Downloading ${dlPct}%` :
+            dlStatus === 'downloading' ? (dlPct === 100 ? 'Finding ads' : `Downloading ${dlPct}%`) :
             dlStatus === 'queued' ? 'Queued: tap to cancel' :
             dlStatus === 'failed' ? 'Download failed: tap to retry' :
             downloaded ? 'Delete download' : 'Download'
