@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Android blocks plain http. The ad skipper on the home network (HomeAds.java) is the only exception. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.2.155</domain>
+    </domain-config>
+</network-security-config>

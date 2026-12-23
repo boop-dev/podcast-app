@@ -185,6 +185,14 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void keepAd(PluginCall call) {
+        onMain(call, () -> {
+            controller.keepAd(call.getString("id"), call.getData().optLong("startMs", 0), call.getData().optLong("endMs", 0));
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void setChapters(PluginCall call) {
         onMain(call, () -> {
             controller.setChapters(call.getString("id"), call.getArray("chapters"));

@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
@@ -22,6 +23,7 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -118,6 +120,8 @@ public final class AudioController {
     private final Map<String, List<long[]>> ranges = new LinkedHashMap<>();
     // episode id -> [startMs, endMs] ranges the listener marked as ads by hand (always skipped)
     private final Map<String, List<long[]>> marked = new LinkedHashMap<>();
+    // ads found by the home server in the copy it is playing to us (streamed episodes only)
+    private final HomeAds homeAds;
     private boolean skipSilence = false;
     private boolean boost = false;
     @Nullable private LoudnessEnhancer enhancer;
@@ -205,6 +209,8 @@ public final class AudioController {
                 .setReadTimeoutMs(20000)
                 .setUserAgent("PodcastApp/1.0 (Android)");
 
+        homeAds = new HomeAds(this::onNewMarks);
+
         // Larger buffer than the default: speech at 1x needs little data, and
         // a long buffer rides out brief network drops with the screen off.
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
@@ -212,7 +218,8 @@ public final class AudioController {
                 .build();
 
         player = new ExoPlayer.Builder(context)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http)))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context,
+                        new ResolvingDataSource.Factory(http, homeAds)))) // only http: downloaded files never reach homeAds
                 .setLoadControl(loadControl)
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -308,6 +315,10 @@ public final class AudioController {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                if (homeAds.fallBack(urlOf(player.getCurrentMediaItem()))) {
+                    player.prepare(); // carries on at the same position, from the podcast's own address
+                    return;
+                }
                 lastError = errorKind(error);
                 if (listener != null) listener.onError(error.getErrorCodeName() + ": " + error.getMessage());
                 notifyChange();
@@ -543,8 +554,34 @@ public final class AudioController {
         // Ranges the listener marked by hand always skip; ad chapters only when that option is on.
         if (skipFrom(marked.get(lastId), pos, dur)) return;
         if (skipAdChapters && skipFrom(ranges.get(lastId), pos, dur)) return;
+        if (skipFrom(homeAds.skips(urlOf(item)), pos, dur)) {
+            Log.i("HomeAds", "skipped an ad at " + pos + " ms");
+            return;
+        }
         long outro = item.mediaMetadata.extras == null ? 0 : item.mediaMetadata.extras.getLong("outroMs", 0);
         if (outro > 0 && dur != C.TIME_UNSET && dur > outro && pos >= dur - outro) skipToEnd();
+    }
+
+    /** The home server found more ads (called from its thread): we may be inside one right now. */
+    private void onNewMarks() {
+        main.post(() -> {
+            if (player.isPlaying()) tick();
+        });
+    }
+
+    @Nullable
+    private static String urlOf(@Nullable MediaItem item) {
+        return item == null || item.localConfiguration == null ? null : item.localConfiguration.uri.toString();
+    }
+
+    /** Undo of an automatic skip: play this part of the current episode after all. */
+    public void keepAd(String id, long startMs, long endMs) {
+        if (id != null && id.equals(lastId)) homeAds.keep(urlOf(player.getCurrentMediaItem()), startMs, endMs);
+    }
+
+    /** Call before a new playlist goes into the player, with the item and position it starts at. */
+    public void newPlaylist(MediaItem first, long startMs) {
+        homeAds.newPlaylist(urlOf(first), startMs);
     }
 
     /** Ranges to skip for an episode (ad chapters). An empty array clears them. */
@@ -815,6 +852,7 @@ public final class AudioController {
         lastError = null;
         player.setPauseAtEndOfMediaItems(false);
         lastId = current.getString("id");
+        newPlaylist(items.get(0), startMs);
         player.setMediaItems(items, 0, Math.max(startMs, 0));
         player.setPlaybackParameters(new PlaybackParameters(speed));
         player.prepare();

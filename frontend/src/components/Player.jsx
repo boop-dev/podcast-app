@@ -255,6 +255,8 @@ export default function Player({ nowPlaying, queue, onNativeChange, onQueueChang
   function undoAdSkip() {
     if (!adToast) return
     undone.current.add(adToast.startMs)
+    // An ad found by the home server: stop skipping it while this episode is loaded.
+    NativeAudio.keepAd({ id: adToast.id, startMs: adToast.startMs, endMs: adToast.endMs }).catch(() => {})
     NativeAudio.seekTo({ positionMs: adToast.startMs })
     const ranges = adRanges(chapters, durationMs / 1000).filter((r) => !undone.current.has(r.startMs))
     NativeAudio.setSkipRanges({ id: adToast.id, ranges }).catch(() => {})

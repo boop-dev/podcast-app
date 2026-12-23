@@ -163,8 +163,10 @@ public class PlaybackService extends MediaLibraryService {
                             JSONArray arr = r.getJSONArray("items");
                             List<MediaItem> items = new ArrayList<>();
                             for (int i = 0; i < arr.length(); i++) items.add(AudioController.buildItem(arr.getJSONObject(i)));
-                            return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(
-                                    items, r.optInt("index", 0), r.optLong("positionMs", 0)));
+                            int index = r.optInt("index", 0);
+                            long position = r.optLong("positionMs", 0);
+                            if (index < items.size()) controller.newPlaylist(items.get(index), position);
+                            return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(items, index, position));
                         } catch (Exception e) {
                             return Futures.immediateFailedFuture(e);
                         }
@@ -288,6 +290,7 @@ public class PlaybackService extends MediaLibraryService {
                             long start = controller.dirtyPosition(first.mediaId);
                             if (start < 0 && e != null && !e.optBoolean("played") && e.optLong("positionMs", 0) > 10_000) start = e.optLong("positionMs");
                             if (start < 0) start = e == null ? 0 : e.optLong("introMs", 0);
+                            controller.newPlaylist(first, start);
                             return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(items, 0, start));
                         } catch (Exception ex) {
                             return Futures.immediateFailedFuture(ex);
