@@ -76,7 +76,8 @@ and decide on detection only after a feasibility spike.
       kept next to the file, so they skip offline; without the server, the podcast's own copy as before — L
 - [ ] Automatic skipping, prepare new and queued episodes ahead of time (a new one already starts within 3 seconds) — S
 - [ ] Automatic skipping, settings: on / off switch and whether the home server is reachable — S
-- [ ] Automatic skipping away from home, over the VPN — S
+- [x] Automatic skipping away from home, over the owner's WireGuard VPN (no change in the app): on mobile data, and
+      when Wi-Fi goes off mid-episode — S
 - [ ] Implement "mark once, skip everywhere": fingerprint marked ads, skip the same audio in
       other episodes (downloaded first, then pre-roll on streams), suggest repeated clips,
       keep the Undo notice — L

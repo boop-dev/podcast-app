@@ -93,6 +93,8 @@ The owner uses wireless debugging, and the port changes every time it is toggled
   stream or another file. The first open is always at byte 0, also when resuming mid-episode, so whoever loads a playlist must
   call `AudioController.newPlaylist(first, startMs)` first. Watch it with `adb logcat -s HomeAds`. The service, its
   interface and its tests are in the separate `instant-transcription` project (`HANDOFF.md`, `BLIND-TEST.md`).
+  Away from home the phone reaches the same address over the owner's WireGuard, whose tunnel holds only this app (its
+  `vpn/README.md`). Never commit the tunnel's host name or the home's public address: this repository is on GitHub.
 - Downloads and their marks (`HomeDownload`): the app and `FeedCheckWorker` both try the home server first, then the podcast's
   own address. The marks are in `files/ep_xxx.mp3.ads` ("bytes N", then "start end" in ms per line) and are ignored unless
   the audio is exactly N bytes, because a later download reuses the name. JS deletes only the audio; `cleanupOrphans` sweeps
